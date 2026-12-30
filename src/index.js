@@ -1,5 +1,10 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
+import '@fontsource/khand/500.css';
+import '@fontsource/khand/600.css';
+import '@fontsource/hind/400.css';
+import '@fontsource/hind/500.css';
+import '@fontsource/hind/600.css';
 import './index.css';
 import App from './App';
 import reportWebVitals from './reportWebVitals';

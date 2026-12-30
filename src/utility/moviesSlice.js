@@ -14,6 +14,10 @@ const moviesSlice = createSlice({
     comedyMovies: null,
     selectedMovieId: null,
     selectedMovieDetails: null,
+    selectedMovie: null, // What the row already knew about the film, shown while details load
+    selectedFrom: null, // Where its poster was on the page, so it can move from there and back
+    homeLight: null, // Backdrop of the film on the hero screen; it lights the page
+    light: null, // Backdrop of the film being pointed at; it takes over from homeLight
     addTailerVideo: null, // Kept for backward compatibility
     trailerVideos: {}, // Keyed by movieId for efficient caching
   },
@@ -53,12 +57,26 @@ const moviesSlice = createSlice({
     setSelectedMovieId: (state, action) => {
       state.selectedMovieId = action.payload;
     },
+    openMovie: (state, action) => {
+      const { movie, from = null } = action.payload;
+      state.selectedMovieId = movie.id;
+      state.selectedMovie = movie;
+      state.selectedFrom = from;
+    },
+    setHomeLight: (state, action) => {
+      state.homeLight = action.payload;
+    },
+    setLight: (state, action) => {
+      state.light = action.payload;
+    },
     setSelectedMovieDetails: (state, action) => {
       state.selectedMovieDetails = action.payload;
     },
     clearSelectedMovie: (state) => {
       state.selectedMovieId = null;
       state.selectedMovieDetails = null;
+      state.selectedMovie = null;
+      state.selectedFrom = null;
     },
   },
 });
@@ -76,6 +94,9 @@ export const {
   setTrailerVideo,
   setSelectedMovieId,
   setSelectedMovieDetails,
+  openMovie,
+  setHomeLight,
+  setLight,
   clearSelectedMovie,
 } = moviesSlice.actions;
 

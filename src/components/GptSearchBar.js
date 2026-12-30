@@ -1,87 +1,53 @@
-import React from "react";
-import { useSelector } from "react-redux";
-import Language from "../utility/Language";
+import React, { forwardRef } from "react";
+import useText from "../hooks/useText";
+import { CloseIcon } from "./icons";
 
-const GptSearchBar = ({
-  query,
-  onQueryChange,
-  onSearch,
-  onClear,
-  hasResults,
-  isSearching,
-  errorMessage,
-}) => {
-  const language = useSelector((store) => store.config.lang) || "en";
-  const t = Language[language] || Language.en;
-  const isEmpty = !query || !query.trim();
+const GptSearchBar = forwardRef(({ query, onQueryChange, onSearch, onClear, isSearching, errorMessage }, inputRef) => {
+  const t = useText();
 
   return (
-    <div className="pt-24 sm:pt-28 md:pt-32 flex flex-col items-center px-4">
-      {/* Heading */}
-      <div className="text-center max-w-2xl mb-5">
-        <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-white tracking-tight drop-shadow">
-          {t.gptHeading}
-        </h1>
-        <p className="text-xs sm:text-sm md:text-base text-zinc-300 mt-1.5">
-          {t.gptSubheading}
-        </p>
-      </div>
-
-      {/* Search Form */}
-      <form
-        className="w-full max-w-sm sm:max-w-lg md:max-w-2xl bg-black/85 border border-white/15 rounded-2xl shadow-2xl p-1.5 sm:p-2 backdrop-blur-md"
-        onSubmit={(e) => {
-          e.preventDefault();
-          onSearch();
-        }}
-      >
-        <div className="flex flex-col sm:flex-row gap-2">
+    <form
+      role="search"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSearch();
+      }}
+    >
+      <div className="flex flex-col md:flex-row md:items-end gap-4">
+        <div className="relative flex-1 min-w-0">
+          {/* Written like a line on a title card, so the question is the biggest thing on the page. */}
           <input
+            ref={inputRef}
             type="text"
             value={query}
-            onChange={(e) => onQueryChange(e.target.value)}
-            disabled={isSearching}
+            onChange={(event) => onQueryChange(event.target.value)}
+            readOnly={isSearching}
             placeholder={t.gptPlaceholder}
-            aria-label={t.gptPlaceholder}
-            className="flex-1 px-4 py-3 text-sm sm:text-base bg-zinc-900/90 text-white placeholder-zinc-400 rounded-xl border border-zinc-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500 w-full disabled:opacity-60"
+            aria-label={t.gptHeading}
+            aria-invalid={Boolean(errorMessage)}
+            enterKeyHint="search"
+            className="w-full bg-transparent pr-12 pb-1 font-display text-[clamp(1.875rem,3.6vw,3.25rem)] leading-tight font-medium text-ivory placeholder:text-ivory/35 border-b-2 border-ivory/40 hover:border-ivory/70 focus:border-ivory focus:outline-none focus-visible:outline-none transition-colors rounded-none"
           />
-          <button
-            type="submit"
-            disabled={isSearching || isEmpty}
-            className="bg-red-600 text-white px-6 py-3 text-sm sm:text-base font-semibold hover:bg-red-700 transition-colors rounded-xl whitespace-nowrap w-full sm:w-auto disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-lg"
-          >
-            {isSearching ? (
-              <>
-                <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                <span>{t.searching}</span>
-              </>
-            ) : (
-              t.search
-            )}
-          </button>
-        </div>
-      </form>
-
-      {/* Inline error / validation banner */}
-      {errorMessage && (
-        <div
-          role="alert"
-          className="w-full max-w-sm sm:max-w-lg md:max-w-2xl text-red-200 bg-red-950/80 border border-red-500/40 px-4 py-2.5 rounded-xl text-xs sm:text-sm mt-3 flex items-start justify-between gap-3"
-        >
-          <span>{errorMessage}</span>
-          {hasResults && (
+          {query && !isSearching && (
             <button
               type="button"
+              aria-label={t.clear}
               onClick={onClear}
-              className="text-red-300 hover:text-white font-semibold underline whitespace-nowrap"
+              className="absolute right-0 bottom-3 grid place-items-center w-10 h-10 rounded-full text-soft hover:text-ivory hover:bg-ivory/10"
             >
-              {t.clearBackToSuggestions}
+              <CloseIcon />
             </button>
           )}
         </div>
-      )}
-    </div>
+        <button type="submit" disabled={isSearching} className="btn-light !min-h-[3.25rem] !px-7 text-lg">
+          {t.search}
+        </button>
+      </div>
+      <p role="alert" className="min-h-[1.5rem] mt-3 text-alert">
+        {errorMessage}
+      </p>
+    </form>
   );
-};
+});
 
 export default GptSearchBar;

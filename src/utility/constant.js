@@ -7,8 +7,11 @@ export const API_OPTIONS = {
 };
 
 export const TMDB_BASE_URL = "https://api.themoviedb.org/3";
-export const IMG_CDN_URL = "https://image.tmdb.org/t/p/w500/";
-export const TMDB_BACKDROP_URL = "https://image.tmdb.org/t/p/original/";
-export const BG_URL = "https://assets.nflxext.com/ffe/siteui/vlv3/6a77b075-d304-4342-a055-c9e435c98b6f/web/IN-en-20260406-TRIFECTA-perspective_82b47017-148f-45be-8db8-d82a0f936d18_large.jpg";
-export const SUPPORT_LANG = [{identifier:"en",name:"English"},{identifier:"hindi",name:"Hindi"}];
+export const SUPPORT_LANG = [{identifier:"en",name:"English"},{identifier:"hindi",name:"हिन्दी"}];
 export const OPENAI_API_KEY = process.env.REACT_APP_OPENAI_API_KEY;
+
+/**
+ * Address of a TMDB picture.
+ * Posters: w185, w342, w500, w780. Backdrops: w300, w780, w1280. People: w185.
+ */
+export const tmdbImage = (path, size) => `https://image.tmdb.org/t/p/${size}${path}`;

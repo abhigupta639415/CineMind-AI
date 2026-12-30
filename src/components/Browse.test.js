@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom";
 import React from "react";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { configureStore } from "@reduxjs/toolkit";
 import { Provider } from "react-redux";
 import Browse from "./Browse";
@@ -19,6 +19,10 @@ jest.mock("../utility/tmdbApi", () => {
     getUpcomingMovies: empty,
     getGenreMovies: empty,
   };
+});
+
+beforeAll(() => {
+  window.scrollTo = jest.fn(); // jsdom has no scrolling
 });
 
 const renderBrowse = () => {
@@ -55,4 +59,12 @@ test("shows the Suspense fallback, then movie details", async () => {
   });
   expect(screen.getByRole("status")).toHaveTextContent("Loading movie details...");
   expect(await screen.findByText("Movie details")).toBeInTheDocument();
+});
+
+test("explains when no films load, and tries again", async () => {
+  renderBrowse();
+  expect(await screen.findByText("The films did not load")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(screen.getByText("Now Playing")).toBeInTheDocument();
+  expect(await screen.findByText("The films did not load")).toBeInTheDocument();
 });

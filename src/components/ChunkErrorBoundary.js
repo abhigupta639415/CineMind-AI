@@ -1,4 +1,6 @@
 import React from "react";
+import Language from "../utility/Language";
+import appStore from "../utility/appStore";
 
 // <Suspense> only handles loading. If a chunk fails to download (offline, or an old
 // tab after a new deploy), React.lazy throws and this boundary shows a way to recover.
@@ -16,18 +18,12 @@ class ChunkErrorBoundary extends React.Component {
   render() {
     if (!this.state.hasError) return this.props.children;
 
+    const t = Language[appStore.getState().config.lang] || Language.en;
     return (
-      <div
-        role="alert"
-        className="min-h-screen bg-black text-white flex flex-col items-center justify-center px-4 text-center"
-      >
-        <p className="text-lg font-semibold mb-4">This section could not be loaded.</p>
-        <button
-          type="button"
-          onClick={() => window.location.reload()}
-          className="bg-red-600 hover:bg-red-700 px-5 py-2.5 rounded-lg text-sm font-semibold"
-        >
-          Reload page
+      <div role="alert" className="min-h-screen flex flex-col items-center justify-center gap-5 px-4 text-center">
+        <p className="font-display text-3xl font-semibold">{t.sectionFailed}</p>
+        <button type="button" onClick={() => window.location.reload()} className="btn-light">
+          {t.reload}
         </button>
       </div>
     );
