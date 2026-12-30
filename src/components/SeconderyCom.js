@@ -1,39 +1,35 @@
 import React from "react";
-import MoviesList from "./MoviesList";
 import { useSelector } from "react-redux";
+import MoviesList from "./MoviesList";
+import useText from "../hooks/useText";
+import { MOVIE_ROWS } from "../hooks/useMovieRows";
 
-const SeconderyCom = () => {
-  const movies = useSelector((state) => state.movies);
+const Row = ({ row, hasFailed }) => {
+  const t = useText();
+  const movies = useSelector((state) => state.movies[row.key]);
+  return <MoviesList title={t[row.title]} movies={movies} isLoading={!movies && !hasFailed} />;
+};
+
+const SeconderyCom = ({ failed = [], onRetry }) => {
+  const t = useText();
+
+  if (failed.length === MOVIE_ROWS.length) {
+    return (
+      <div role="alert" className="px-gutter py-24 flex flex-col items-start gap-4">
+        <h2 className="font-display text-5xl font-semibold leading-none">{t.filmsFailedTitle}</h2>
+        <p className="text-lg text-soft">{t.filmsFailedText}</p>
+        <button type="button" onClick={onRetry} className="btn-light">
+          {t.retry}
+        </button>
+      </div>
+    );
+  }
 
   return (
-    <div className="bg-black">
-      {/* Responsive negative margin: gives cinematic hero overlap */}
-      <div className="-mt-8 sm:-mt-16 md:-mt-24 lg:-mt-36 relative z-20 pb-8 space-y-2">
-        <MoviesList
-          title={"Now Playing"}
-          movies={movies.nowPlayingMovies || movies.addNowPlayingMovies}
-        />
-        <MoviesList
-          title={"Popular on CineMind"}
-          movies={movies.popularMovies}
-        />
-        <MoviesList
-          title={"Top Rated"}
-          movies={movies.topRatedMovies}
-        />
-        <MoviesList
-          title={"Upcoming Releases"}
-          movies={movies.upcomingMovies}
-        />
-        <MoviesList
-          title={"Horror & Suspense"}
-          movies={movies.horrorMovies}
-        />
-        <MoviesList
-          title={"Comedy & Laughs"}
-          movies={movies.comedyMovies}
-        />
-      </div>
+    <div id="films" className="pt-4 space-y-8 scroll-mt-24">
+      {MOVIE_ROWS.map((row) => (
+        <Row key={row.key} row={row} hasFailed={failed.includes(row.key)} />
+      ))}
     </div>
   );
 };

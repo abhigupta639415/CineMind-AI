@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
+import { AnimatePresence, motion } from "framer-motion";
+import FilmLeader from "./FilmLeader";
 import GptSearchBar from "./GptSearchBar";
 import GptMoviesList from "./GptMoviesList";
 import MoviesList from "./MoviesList";
@@ -14,24 +16,29 @@ import {
   addPopularIndiaMovies,
   addTopRatedMovies,
   addTrendingMovies,
+  setHomeLight,
 } from "../utility/moviesSlice";
-import { addGptMovies, clearGptMovies } from "../utility/gptSlice";
-import { BG_URL } from "../utility/constant";
-import Language from "../utility/Language";
+import { addGptMovies, clearGptMovies, clearPendingQuery } from "../utility/gptSlice";
+import { flyCopy } from "../utility/motion";
+import useText from "../hooks/useText";
 
 const GptSearch = () => {
   const dispatch = useDispatch();
-  const language = useSelector((store) => store.config.lang) || "en";
-  const t = Language[language] || Language.en;
+  const t = useText();
 
-  const { movieName, lastQuery } = useSelector((store) => store.gpt);
-  const { trendingMovies, topRatedMovies, popularIndiaMovies } = useSelector(
-    (store) => store.movies
-  );
+  const movieName = useSelector((store) => store.gpt.movieName);
+  const movieResults = useSelector((store) => store.gpt.movieResults);
+  const lastQuery = useSelector((store) => store.gpt.lastQuery);
+  const pendingQuery = useSelector((store) => store.gpt.pendingQuery);
+  const trendingMovies = useSelector((store) => store.movies.trendingMovies);
+  const topRatedMovies = useSelector((store) => store.movies.topRatedMovies);
+  const popularIndiaMovies = useSelector((store) => store.movies.popularIndiaMovies);
+  const input = useRef(null);
 
   const [query, setQuery] = useState(lastQuery || "");
   const [isSearching, setIsSearching] = useState(false);
-  const [errorMessage, setErrorMessage] = useState("");
+  // A key in Language.js, so the message follows a change of language.
+  const [errorKey, setErrorKey] = useState(null);
 
   const [recLoading, setRecLoading] = useState(false);
   const [recError, setRecError] = useState(false);
@@ -99,13 +106,13 @@ const GptSearch = () => {
     async (rawQuery) => {
       const trimmed = (rawQuery ?? query).trim();
       if (!trimmed) {
-        setErrorMessage(t.emptyQueryError);
+        setErrorKey("emptyQueryError");
         return;
       }
 
       setQuery(trimmed);
       setIsSearching(true);
-      setErrorMessage("");
+      setErrorKey(null);
 
       try {
         const gptPrompt =
@@ -131,7 +138,7 @@ const GptSearch = () => {
           .slice(0, 5);
 
         if (gptMovies.length === 0) {
-          setErrorMessage(t.noSuggestionsError);
+          setErrorKey("noSuggestionsError");
           setIsSearching(false);
           return;
         }
@@ -148,129 +155,130 @@ const GptSearch = () => {
         );
       } catch (error) {
         console.error("GPT search error:", error);
-        setErrorMessage(t.searchFailedError);
+        setErrorKey("searchFailedError");
       } finally {
         setIsSearching(false);
       }
     },
-    [dispatch, query, t.emptyQueryError, t.noSuggestionsError, t.searchFailedError]
+    [dispatch, query]
   );
 
-  const handleChipClick = (chipText) => {
-    setQuery(chipText);
+  // A question from another page, such as "films like this".
+  useEffect(() => {
+    if (!pendingQuery) return;
+    dispatch(clearPendingQuery());
+    runGptSearch(pendingQuery);
+  }, [pendingQuery, dispatch, runGptSearch]);
+
+  // The prompt moves up into the question line, then the search starts.
+  const handleChipClick = async (event, chipText) => {
+    const chip = event.currentTarget;
+    setErrorKey(null);
+    setQuery("");
+    await flyCopy(chip, input.current);
     runGptSearch(chipText);
   };
 
   const handleClear = () => {
     setQuery("");
-    setErrorMessage("");
+    setErrorKey(null);
     dispatch(clearGptMovies());
+    input.current?.focus();
   };
 
   const hasSearchResults = Boolean(movieName);
+  const todaysLight = trendingMovies?.find((movie) => movie.backdrop_path)?.backdrop_path;
+
+  useEffect(() => {
+    if (!hasSearchResults && todaysLight) dispatch(setHomeLight(todaysLight));
+  }, [hasSearchResults, todaysLight, dispatch]);
+
   const allRowsFailed =
     recError &&
     (!trendingMovies || trendingMovies.length === 0) &&
     (!topRatedMovies || topRatedMovies.length === 0) &&
     (!popularIndiaMovies || popularIndiaMovies.length === 0);
 
+  const stage = isSearching ? "searching" : hasSearchResults ? "results" : "start";
+
   return (
-    <div className="min-h-screen overflow-y-auto pb-12">
-      {/* Fixed, viewport-filling background image */}
-      <div className="fixed inset-0 -z-10 overflow-hidden">
-        <img
-          src={BG_URL}
-          alt="CineMind Background"
-          className="w-full h-full object-cover"
-        />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/80 via-black/80 to-black/95" />
+    <div className="pt-[7.5rem] sm:pt-36">
+      <div className="px-gutter max-w-[90rem]">
+        <h1 className="font-display font-semibold leading-[0.92] text-[clamp(2.5rem,5vw,4.75rem)] text-balance">{t.gptHeading}</h1>
+        {stage !== "results" && <p className="mt-3 text-lg text-soft">{t.gptSubheading}</p>}
+        <div className="mt-6 sm:mt-8">
+          <GptSearchBar
+            ref={input}
+            query={query}
+            onQueryChange={(value) => {
+              setQuery(value);
+              if (errorKey) setErrorKey(null);
+            }}
+            onSearch={() => runGptSearch(query)}
+            onClear={handleClear}
+            isSearching={isSearching}
+            errorMessage={errorKey && t[errorKey]}
+          />
+        </div>
       </div>
 
-      <GptSearchBar
-        query={query}
-        onQueryChange={(value) => {
-          setQuery(value);
-          if (errorMessage) setErrorMessage("");
-        }}
-        onSearch={() => runGptSearch(query)}
-        onClear={handleClear}
-        hasResults={hasSearchResults}
-        isSearching={isSearching}
-        errorMessage={errorMessage}
-      />
-
-      {isSearching || hasSearchResults ? (
-        <GptMoviesList isSearching={isSearching} onClear={handleClear} />
-      ) : (
-        <section className="max-w-7xl mx-auto px-3 sm:px-6 mt-6 space-y-6">
-          {/* Suggestion Chips Card */}
-          <div className="bg-black/75 backdrop-blur-md border border-white/10 rounded-2xl p-4 sm:p-6 shadow-2xl">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <h2 className="text-lg sm:text-xl md:text-2xl font-bold text-white flex items-center gap-2">
-                <span className="inline-block w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-                {t.suggestedForYou}
-              </h2>
-              <span className="text-xs sm:text-sm text-zinc-400">
-                {t.tryPrompts}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap gap-2 sm:gap-2.5">
-              {t.suggestionChips.map((chip) => (
-                <button
-                  key={chip}
-                  type="button"
-                  onClick={() => handleChipClick(chip)}
-                  className="px-3 py-1.5 sm:px-4 sm:py-2 rounded-full text-xs sm:text-sm font-medium text-zinc-100 bg-zinc-900/90 border border-zinc-700 hover:border-red-500 hover:bg-red-600/20 hover:text-white transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-red-500"
-                >
-                  <span className="text-red-500 mr-1.5">✦</span>
-                  {chip}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Default TMDB Movie Rows */}
-          {allRowsFailed ? (
-            <div className="bg-black/80 border border-red-500/30 rounded-2xl p-6 sm:p-10 text-center shadow-xl">
-              <p className="text-base sm:text-lg font-semibold text-white mb-2">
-                {t.recommendationsErrorTitle}
-              </p>
-              <p className="text-xs sm:text-sm text-zinc-400 mb-5">
-                {t.recommendationsErrorSubtitle}
-              </p>
-              <button
-                type="button"
-                onClick={loadRecommendations}
-                className="bg-red-600 hover:bg-red-700 text-white text-sm font-semibold px-5 py-2.5 rounded-lg transition-colors"
-              >
-                {t.retry}
-              </button>
-            </div>
-          ) : (
-            <div className="bg-black/75 backdrop-blur-md border border-white/10 rounded-2xl py-3 sm:py-4 space-y-2 shadow-2xl">
-              <MoviesList
-                title={t.trendingNow}
-                movies={trendingMovies}
-                isLoading={recLoading && !trendingMovies}
-                emptyMessage={t.movieListEmpty}
-              />
-              <MoviesList
-                title={t.topRated}
-                movies={topRatedMovies}
-                isLoading={recLoading && !topRatedMovies}
-                emptyMessage={t.movieListEmpty}
-              />
-              <MoviesList
-                title={t.popularInIndia}
-                movies={popularIndiaMovies}
-                isLoading={recLoading && !popularIndiaMovies}
-                emptyMessage={t.movieListEmpty}
-              />
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={stage}
+          initial={{ opacity: stage === "results" ? 1 : 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0, transition: { duration: 0.16 } }}
+          transition={{ duration: 0.3 }}
+          className="mt-6"
+        >
+          {stage === "searching" && (
+            <div role="status" className="min-h-[24rem] flex flex-col items-center justify-center gap-5">
+              <FilmLeader size={168} />
+              <p className="font-display text-2xl font-medium">{t.loadingRecommendations}</p>
             </div>
           )}
-        </section>
-      )}
+
+          {stage === "results" && (
+            <GptMoviesList movieName={movieName} movieResults={movieResults} query={lastQuery} onClear={handleClear} />
+          )}
+
+          {stage === "start" && (
+            <div className="space-y-12">
+              <section className="px-gutter">
+                <h2 className="text-soft">{t.tryPrompts}</h2>
+                <div className="mt-3 flex flex-wrap gap-2.5">
+                  {t.suggestionChips.map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      onClick={(event) => handleChipClick(event, chip)}
+                      className="rounded-full bg-seat px-4 min-h-[2.75rem] font-medium hover:bg-ivory hover:text-room transition-colors"
+                    >
+                      {chip}
+                    </button>
+                  ))}
+                </div>
+              </section>
+
+              {allRowsFailed ? (
+                <div role="alert" className="px-gutter flex flex-col items-start gap-4 py-8">
+                  <h2 className="font-display text-4xl font-semibold leading-none">{t.filmsFailedTitle}</h2>
+                  <p className="text-lg text-soft">{t.filmsFailedText}</p>
+                  <button type="button" onClick={loadRecommendations} className="btn-light">
+                    {t.retry}
+                  </button>
+                </div>
+              ) : (
+                <div id="films" className="space-y-8 scroll-mt-24">
+                  <MoviesList title={t.trendingNow} movies={trendingMovies} isLoading={recLoading && !trendingMovies} />
+                  <MoviesList title={t.popularInIndia} movies={popularIndiaMovies} isLoading={recLoading && !popularIndiaMovies} />
+                  <MoviesList title={t.topRated} movies={topRatedMovies} isLoading={recLoading && !topRatedMovies} />
+                </div>
+              )}
+            </div>
+          )}
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 };

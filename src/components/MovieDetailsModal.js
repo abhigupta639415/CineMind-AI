@@ -1,222 +1,258 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
+import { motion } from "framer-motion";
+import BillingBlock from "./BillingBlock";
+import FilmLeader from "./FilmLeader";
+import { BlankPoster } from "./MoviesCard";
+import Picture from "./Picture";
+import RoomLight from "./RoomLight";
+import { CloseIcon, SparkIcon } from "./icons";
+import useText from "../hooks/useText";
+import { tmdbImage } from "../utility/constant";
+import { askFor } from "../utility/gptSlice";
 import { clearSelectedMovie } from "../utility/moviesSlice";
-import { getMovieDetails, getMovieVideos } from "../utility/tmdbApi";
-import { IMG_CDN_URL, TMDB_BACKDROP_URL } from "../utility/constant";
+import { prefersReducedMotion, reveal } from "../utility/motion";
+import { getMovieDetails } from "../utility/tmdbApi";
+import { getTrailerKey, trailerUrl } from "../utility/trailer";
+
+const FOCUSABLE = 'a[href], button:not([disabled]), iframe, input, [tabindex="0"]';
+
+/** Keeps the keyboard inside the dialog, closes it on Escape, and gives focus back afterwards. */
+const useDialog = (ref, onClose) => {
+  useEffect(() => {
+    const opener = document.activeElement;
+    const dialog = ref.current;
+    const { overflow } = document.documentElement.style;
+    document.documentElement.style.overflow = "hidden";
+    dialog.querySelector("button")?.focus({ preventScroll: true });
+
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") onClose();
+      if (event.key !== "Tab") return;
+      const items = [...dialog.querySelectorAll(FOCUSABLE)];
+      const edge = event.shiftKey ? items[0] : items[items.length - 1];
+      if (document.activeElement === edge || !dialog.contains(document.activeElement)) {
+        event.preventDefault();
+        (event.shiftKey ? items[items.length - 1] : items[0]).focus();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.documentElement.style.overflow = overflow;
+      opener?.focus?.({ preventScroll: true });
+    };
+  }, [ref, onClose]);
+};
+
+/** The transform that puts `element` exactly where the poster was in its row. */
+const backTo = (element, from) => {
+  const now = element.getBoundingClientRect();
+  return `translate(${from.x - now.x}px, ${from.y - now.y}px) scale(${from.width / now.width})`;
+};
 
 const MovieDetailsModal = () => {
+  const t = useText();
   const dispatch = useDispatch();
-  const selectedMovieId = useSelector((state) => state.movies.selectedMovieId);
+  const id = useSelector((state) => state.movies.selectedMovieId);
+  const preview = useSelector((state) => state.movies.selectedMovie);
+  const from = useSelector((state) => state.movies.selectedFrom);
 
-  const [movieDetails, setMovieDetails] = useState(null);
-  const [trailerKey, setTrailerKey] = useState(null);
-  const [loading, setLoading] = useState(false);
+  const [details, setDetails] = useState(null);
+  const [hasFailed, setHasFailed] = useState(false);
+  const [trailerKey, setTrailerKey] = useState(undefined); // undefined: still asking, null: none
+  const [isScreenOpen, setIsScreenOpen] = useState(false);
+  const [isClosing, setIsClosing] = useState(false);
+  const dialog = useRef(null);
+  const poster = useRef(null);
 
-  useEffect(() => {
-    if (!selectedMovieId) return;
+  const movie = details || preview;
 
-    let isMounted = true;
-    setLoading(true);
-    setMovieDetails(null);
-    setTrailerKey(null);
-
-    const loadData = async () => {
-      // Fetch details and videos in parallel
-      const [details, videos] = await Promise.all([
-        getMovieDetails(selectedMovieId),
-        getMovieVideos(selectedMovieId),
-      ]);
-
-      if (!isMounted) return;
-
-      if (details) {
-        setMovieDetails(details);
-      }
-
-      if (videos && videos.length > 0) {
-        // Preference: Official Trailer > any Trailer > Teaser > any YouTube video
-        const officialTrailer = videos.find(
-          (v) =>
-            v.site === "YouTube" &&
-            v.type === "Trailer" &&
-            v.name?.toLowerCase().includes("official")
-        );
-        const anyTrailer = videos.find(
-          (v) => v.site === "YouTube" && v.type === "Trailer"
-        );
-        const teaser = videos.find(
-          (v) => v.site === "YouTube" && v.type === "Teaser"
-        );
-        const fallbackVideo = videos.find((v) => v.site === "YouTube");
-
-        const selectedVideo =
-          officialTrailer || anyTrailer || teaser || fallbackVideo;
-        if (selectedVideo?.key) {
-          setTrailerKey(selectedVideo.key);
-        }
-      }
-
-      setLoading(false);
-    };
-
-    loadData();
-
-    // Close on escape key
-    const handleKeyDown = (e) => {
-      if (e.key === "Escape") {
-        dispatch(clearSelectedMovie());
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-
+  const load = useCallback(() => {
+    let isCurrent = true;
+    setHasFailed(false);
+    getMovieDetails(id).then((found) => {
+      if (!isCurrent) return;
+      setDetails(found);
+      setHasFailed(!found);
+    });
+    getTrailerKey(id).then((key) => {
+      if (isCurrent) setTrailerKey(key);
+    });
     return () => {
-      isMounted = false;
-      window.removeEventListener("keydown", handleKeyDown);
+      isCurrent = false;
     };
-  }, [selectedMovieId, dispatch]);
+  }, [id]);
 
-  if (!selectedMovieId) return null;
+  useEffect(load, [load]);
 
-  const handleClose = () => {
-    dispatch(clearSelectedMovie());
+  // The poster starts on top of the one that was chosen and moves to its place here.
+  useLayoutEffect(() => {
+    if (!from || !poster.current?.animate || prefersReducedMotion()) return;
+    poster.current.animate([{ transform: backTo(poster.current, from) }, { transform: "none" }], {
+      duration: 620,
+      easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+    });
+  }, [from]);
+
+  const handleClose = useCallback(() => {
+    if (prefersReducedMotion() || !poster.current?.animate) {
+      dispatch(clearSelectedMovie());
+      return;
+    }
+    setIsClosing(true);
+    if (from) {
+      poster.current.animate([{ transform: "none" }, { transform: backTo(poster.current, from) }], {
+        duration: 380,
+        easing: "cubic-bezier(0.5, 0, 0.2, 1)",
+        fill: "forwards",
+      });
+    }
+    setTimeout(() => dispatch(clearSelectedMovie()), from ? 380 : 220);
+  }, [dispatch, from]);
+
+  useDialog(dialog, handleClose);
+
+  const fade = {
+    initial: { opacity: 0 },
+    animate: { opacity: isClosing ? 0 : 1 },
+    transition: { duration: isClosing ? 0.22 : 0.4, ease: "easeOut" },
   };
-
-  const formatRuntime = (mins) => {
-    if (!mins) return null;
-    const hours = Math.floor(mins / 60);
-    const remainingMins = mins % 60;
-    return hours > 0 ? `${hours}h ${remainingMins}m` : `${remainingMins}m`;
-  };
-
-  const releaseYear = movieDetails?.release_date
-    ? new Date(movieDetails.release_date).getFullYear()
-    : null;
+  const facts = [
+    movie?.release_date?.slice(0, 4),
+    details?.runtime > 0 && t.hours(Math.floor(details.runtime / 60), details.runtime % 60),
+    details?.genres?.map((genre) => genre.name).join(", "),
+  ].filter(Boolean);
+  const cast = (details?.credits?.cast || []).slice(0, 6);
+  const isPlayable = isScreenOpen && trailerKey && !isClosing;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 bg-black/80 backdrop-blur-sm overflow-y-auto animate-fadeIn"
-      onClick={handleClose}
-    >
-      <div
-        className="relative w-full max-w-3xl bg-zinc-900 text-white rounded-xl shadow-2xl overflow-hidden border border-zinc-700 my-auto"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Close Button */}
-        <button
-          onClick={handleClose}
-          aria-label="Close modal"
-          className="absolute top-3 right-3 z-30 w-8 h-8 md:w-10 md:h-10 flex items-center justify-center rounded-full bg-zinc-800/80 hover:bg-zinc-700 text-white text-lg font-bold border border-zinc-600 transition-colors"
-        >
-          ✕
-        </button>
+    <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby={movie ? "movie-title" : undefined} aria-label={movie ? undefined : t.loadingDetails} className="fixed inset-0 z-50">
+      <motion.div {...fade} className="absolute inset-0 isolate bg-room">
+        <RoomLight path={movie?.backdrop_path} className="absolute" seconds={0.3} />
+      </motion.div>
 
-        {loading ? (
-          <div className="flex flex-col items-center justify-center p-12 min-h-[350px]">
-            <div className="w-10 h-10 border-4 border-red-600 border-t-transparent rounded-full animate-spin mb-4" />
-            <p className="text-zinc-400 text-sm">Loading movie details...</p>
-          </div>
-        ) : (
-          <div>
-            {/* Media Banner: YouTube Trailer or Backdrop Image */}
-            <div className="relative w-full aspect-video bg-black overflow-hidden">
-              {trailerKey ? (
-                <iframe
-                  className="w-full h-full"
-                  src={`https://www.youtube.com/embed/${trailerKey}?autoplay=1&mute=0&controls=1&rel=0`}
-                  title={movieDetails?.title || "Movie Trailer"}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                />
-              ) : movieDetails?.backdrop_path ? (
-                <div className="relative w-full h-full">
-                  <img
-                    src={TMDB_BACKDROP_URL + movieDetails.backdrop_path}
-                    alt={movieDetails.title}
-                    className="w-full h-full object-cover"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-zinc-900 via-transparent to-black/40" />
-                  <div className="absolute bottom-4 left-4 right-4 text-xs sm:text-sm bg-black/60 px-3 py-1.5 rounded text-zinc-300 w-fit backdrop-blur-sm">
-                    🎬 Official trailer not available for this title
-                  </div>
-                </div>
+      <div
+        className="absolute inset-0 overflow-y-auto overflow-x-hidden"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) handleClose();
+        }}
+      >
+        <div className="relative mx-auto max-w-[62rem] px-4 sm:px-8 pt-3 pb-16">
+          <motion.div {...fade} className="flex justify-end pb-3">
+            <button type="button" onClick={handleClose} className="btn-quiet !min-h-[2.75rem]">
+              <CloseIcon size={18} />
+              {t.close}
+            </button>
+          </motion.div>
+
+          {!movie ? (
+            <div className="min-h-[70vh] flex flex-col items-center justify-center gap-5 text-center">
+              {hasFailed ? (
+                <>
+                  <p className="font-display text-4xl font-semibold leading-none">{t.filmsFailedTitle}</p>
+                  <p className="text-soft">{t.filmsFailedText}</p>
+                  <button type="button" onClick={load} className="btn-light">
+                    {t.retry}
+                  </button>
+                </>
               ) : (
-                <div className="w-full h-full flex items-center justify-center bg-zinc-800 text-zinc-400 text-sm">
-                  No preview available
-                </div>
+                <FilmLeader />
               )}
             </div>
+          ) : (
+            <>
+              <motion.div {...fade} className="screen">
+                <motion.div
+                  className="absolute inset-0 overflow-hidden bg-black"
+                  initial={prefersReducedMotion() ? false : { clipPath: "inset(50% 0% 50% 0%)" }}
+                  animate={{ clipPath: "inset(0% 0% 0% 0%)" }}
+                  transition={{ duration: 0.75, ease: reveal, delay: 0.25 }}
+                  onAnimationComplete={() => setIsScreenOpen(true)}
+                >
+                  <Picture src={movie.backdrop_path && tmdbImage(movie.backdrop_path, "w1280")} className="w-full h-full object-cover" />
+                  {isPlayable && (
+                    <iframe
+                      src={trailerUrl(trailerKey, { autoplay: !prefersReducedMotion() })}
+                      title={t.trailerOf(movie.title)}
+                      allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+                      allowFullScreen
+                      className="absolute inset-0 w-full h-full"
+                    />
+                  )}
+                </motion.div>
+              </motion.div>
 
-            {/* Movie Details Content */}
-            <div className="p-4 sm:p-6 md:p-8 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
-                <div>
-                  <h2 className="text-xl sm:text-2xl md:text-3xl font-bold leading-tight">
-                    {movieDetails?.title || "Movie Details"}
-                  </h2>
-                  {movieDetails?.tagline && (
-                    <p className="text-xs sm:text-sm italic text-zinc-400 mt-1">
-                      "{movieDetails.tagline}"
-                    </p>
+              <div className="mt-8 grid grid-cols-[6.5rem_1fr] sm:grid-cols-[12rem_1fr] sm:grid-rows-[auto_1fr] gap-x-5 sm:gap-x-9">
+                <div
+                  ref={poster}
+                  className="relative z-10 sm:row-span-2 origin-top-left aspect-[2/3] self-start rounded-xl overflow-hidden bg-wall shadow-2xl shadow-black/50"
+                >
+                  {movie.poster_path ? (
+                    <img src={tmdbImage(movie.poster_path, "w342")} alt="" className="w-full h-full object-cover" />
+                  ) : (
+                    <BlankPoster title={movie.title} />
                   )}
                 </div>
 
-                {/* Rating Badge */}
-                {movieDetails?.vote_average > 0 && (
-                  <div className="flex items-center gap-1 text-emerald-400 font-semibold text-sm sm:text-base flex-shrink-0">
-                    <span>★</span>
-                    <span>{movieDetails.vote_average.toFixed(1)}/10</span>
-                    <span className="text-zinc-400 text-xs font-normal">
-                      ({movieDetails.vote_count?.toLocaleString()} votes)
+                <motion.div {...fade} transition={{ ...fade.transition, delay: isClosing ? 0 : 0.2 }} className="min-w-0">
+                  <h2 id="movie-title" className="font-display font-semibold leading-[0.92] text-[clamp(2.25rem,5vw,4rem)] text-balance">
+                    {movie.title}
+                  </h2>
+                  {details?.tagline && <p className="mt-2 text-lg text-soft">{details.tagline}</p>}
+                  <p className="mt-3 min-h-[1.5rem]">{facts.join(", ")}</p>
+                  {movie.vote_average > 0 && (
+                    <p className="text-soft">
+                      {t.outOfTen(movie.vote_average.toFixed(1))}, {t.votes((movie.vote_count || 0).toLocaleString("en-IN"))}
+                    </p>
+                  )}
+                </motion.div>
+
+                <motion.div
+                  {...fade}
+                  transition={{ ...fade.transition, delay: isClosing ? 0 : 0.28 }}
+                  className="col-span-2 sm:col-span-1 sm:col-start-2 mt-5"
+                >
+                  <p className="text-lg leading-relaxed max-w-[62ch]">{movie.overview || t.noOverview}</p>
+                  {trailerKey === null && <p className="mt-3 text-soft">{t.noTrailer}</p>}
+                  <button type="button" onClick={() => dispatch(clearSelectedMovie()) && dispatch(askFor(t.similarQuery(movie.title)))} className="btn-light mt-6">
+                    <span className="text-[#D93A06]">
+                      <SparkIcon size={16} />
                     </span>
-                  </div>
-                )}
+                    {t.findSimilar}
+                  </button>
+
+                  {cast.length > 0 && (
+                    <motion.section initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.4 }} className="mt-10">
+                      <h3 className="font-display text-2xl font-semibold leading-none">{t.cast}</h3>
+                      <ul className="mt-4 grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-4">
+                        {cast.map((person) => (
+                          <li key={person.id} className="flex items-center gap-3 min-w-0">
+                            <span className="relative w-14 h-14 shrink-0 rounded-full overflow-hidden bg-seat grid place-items-center font-display text-2xl text-soft">
+                              <Picture
+                                src={person.profile_path && tmdbImage(person.profile_path, "w185")}
+                                className="absolute inset-0 w-full h-full object-cover"
+                                fallback={person.name.charAt(0)}
+                              />
+                            </span>
+                            <span className="min-w-0 leading-snug">
+                              <span className="block font-semibold truncate">{person.name}</span>
+                              <span className="block text-sm text-soft truncate">{person.character}</span>
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </motion.section>
+                  )}
+                </motion.div>
               </div>
 
-              {/* Metadata Row: Year, Runtime, Genres */}
-              <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm text-zinc-300">
-                {releaseYear && (
-                  <span className="bg-zinc-800 px-2 py-0.5 rounded border border-zinc-700">
-                    {releaseYear}
-                  </span>
-                )}
-                {movieDetails?.runtime > 0 && (
-                  <span className="bg-zinc-800 px-2 py-0.5 rounded border border-zinc-700">
-                    {formatRuntime(movieDetails.runtime)}
-                  </span>
-                )}
-                {movieDetails?.genres?.map((genre) => (
-                  <span
-                    key={genre.id}
-                    className="bg-red-900/40 text-red-300 border border-red-800/60 px-2 py-0.5 rounded-full text-xs"
-                  >
-                    {genre.name}
-                  </span>
-                ))}
-              </div>
-
-              {/* Overview */}
-              <div className="pt-2">
-                <h3 className="text-xs uppercase tracking-wider text-zinc-400 font-semibold mb-1">
-                  Overview
-                </h3>
-                <p className="text-xs sm:text-sm md:text-base text-zinc-200 leading-relaxed max-h-48 overflow-y-auto pr-1">
-                  {movieDetails?.overview || "No overview available for this title."}
-                </p>
-              </div>
-
-              {/* Cast & Credits */}
-              {movieDetails?.credits?.cast && movieDetails.credits.cast.length > 0 && (
-                <div className="pt-2 text-xs text-zinc-400">
-                  <span className="font-semibold text-zinc-300">Cast: </span>
-                  {movieDetails.credits.cast
-                    .slice(0, 5)
-                    .map((actor) => actor.name)
-                    .join(", ")}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
+              <motion.div {...fade} className="mt-14">
+                <BillingBlock credits={details?.credits} />
+              </motion.div>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

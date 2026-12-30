@@ -2,25 +2,260 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Prevent global horizontal scroll */
-html,
-body {
-  overflow-x: hidden;
+@layer base {
+  html {
+    scrollbar-color: #5c3a49 #170e14;
+    color-scheme: dark;
+  }
+
+  html,
+  body {
+    overflow-x: clip;
+  }
+
+  body {
+    @apply bg-room text-ivory font-sans antialiased;
+  }
+
+  /* Hindi has marks above and below the letters, so its headings need taller lines. */
+  html:lang(hi) .font-display {
+    line-height: 1.2;
+  }
+
+  :focus-visible {
+    outline: 3px solid #f8efe2;
+    outline-offset: 3px;
+  }
 }
 
-/* Scrollbar hide utility (no Tailwind plugin needed) */
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-5 min-h-[2.875rem] text-base font-semibold transition-colors duration-200 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .btn-light {
+    @apply btn bg-ivory text-room enabled:hover:bg-white;
+  }
+
+  .btn-quiet {
+    @apply btn bg-ivory/10 text-ivory enabled:hover:bg-ivory/20;
+  }
+
+  .field {
+    @apply w-full rounded-lg bg-ivory/10 px-4 min-h-[3rem] text-base text-ivory placeholder:text-soft/70 border border-ivory/20 transition-colors hover:border-ivory/40 focus:border-ivory focus:outline-none focus-visible:outline-none focus:bg-ivory/[0.14];
+  }
+}
+
 .scrollbar-hide::-webkit-scrollbar {
   display: none;
 }
+
 .scrollbar-hide {
-  -ms-overflow-style: none;
   scrollbar-width: none;
 }
 
-/* Line-clamp utilities for movie description truncation */
-.line-clamp-3 {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
+/* The light a film throws on the room: a tiny copy of its picture, blurred while small and then
+   scaled up, which costs far less than blurring something the size of the window. */
+.room-light {
+  position: absolute;
+  left: 50%;
+  top: 34%;
+  width: 24vw;
+  height: 24vh;
+  object-fit: cover;
+  /* Dimmed as well, so text on top stays readable when the film is a snowstorm. */
+  filter: blur(18px) saturate(1.7) brightness(0.62);
+  transform: translate(-50%, -50%) scale(6);
+  will-change: transform, opacity;
+}
+
+/* The screen. While it is closed, only a thin line of projector light shows. */
+.screen {
+  position: relative;
+  aspect-ratio: 16 / 9;
+}
+
+.screen::before {
+  content: "";
+  position: absolute;
+  inset: calc(50% - 1px) 0 auto;
+  height: 2px;
+  background: #f8efe2;
+  box-shadow: 0 0 18px 2px rgb(248 239 226 / 0.55);
+  clip-path: inset(-24px 0);
+  animation: line-open 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes line-open {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* The hero keeps the whole screen and the film's title in one window. */
+@media (min-width: 1024px) {
+  .hero-grid {
+    display: grid;
+    grid-template-columns:
+      minmax(28rem, min(100% - 20rem, (100dvh - 21rem) * 16 / 9))
+      minmax(16rem, 1fr);
+    column-gap: 2.5rem;
+  }
+}
+
+/* A film in a row. Pointing at it widens the poster into a still from the film. */
+.film {
+  --h: clamp(11.5rem, 24vw, 18.5rem);
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  height: var(--h);
+  width: calc(var(--h) * 2 / 3);
   overflow: hidden;
+  border-radius: 0.625rem;
+  text-align: left;
+  @apply bg-wall;
+  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.film__poster,
+.film__still {
+  position: absolute;
+  inset: 0 auto 0 0;
+  height: 100%;
+  max-width: none;
+  object-fit: cover;
+}
+
+.film__poster {
+  width: calc(var(--h) * 2 / 3);
+}
+
+/* The still waits behind the poster, so there is a picture in the card at every width. */
+.film__still {
+  z-index: -1;
+  width: calc(var(--h) * 16 / 9);
+}
+
+.film__info {
+  position: absolute;
+  inset: auto 0 0;
+  width: calc(var(--h) * 16 / 9);
+  padding: 3.5rem 1.125rem 0.875rem;
+  background: linear-gradient(to top, rgb(23 14 20 / 0.92), transparent);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+@media (hover: hover) and (min-width: 768px) {
+  .film[data-open="true"] {
+    width: calc(var(--h) * 16 / 9);
+  }
+
+  .film[data-still="true"] > :first-child {
+    transition: opacity 0.35s !important; /* Over the delay each poster has for its first appearance */
+  }
+
+  .film[data-open="true"] > :first-child {
+    opacity: 0;
+  }
+
+  .film[data-open="true"] .film__info {
+    opacity: 1;
+  }
+
+  .film[data-open="true"] .film__info {
+    transition: opacity 0.35s 0.15s;
+  }
+}
+
+/* Pictures come up like a lit poster case, once they have loaded. */
+.lit {
+  opacity: 0;
+  transition: opacity 0.6s;
+}
+
+.lit[data-loaded="true"] {
+  opacity: 1;
+}
+
+/* The countdown at the start of a film reel, used for every wait. */
+.leader__sweep {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: leader-sweep 1s linear infinite;
+}
+
+.leader__count {
+  opacity: 0;
+  animation: leader-count 3s linear infinite;
+}
+
+.leader__count:nth-of-type(2) {
+  animation-delay: 1s;
+}
+
+.leader__count:nth-of-type(3) {
+  animation-delay: 2s;
+}
+
+@keyframes leader-sweep {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes leader-count {
+  0%,
+  33.2% {
+    opacity: 1;
+  }
+  33.3%,
+  100% {
+    opacity: 0;
+  }
+}
+
+/* The credits at the foot of a film poster: small job titles, tall narrow names. */
+.billing {
+  @apply font-display font-medium uppercase text-ivory/80 text-center;
+  font-size: clamp(1.25rem, 2.3vw, 1.75rem);
+  line-height: 1.05;
+  letter-spacing: 0.01em;
+}
+
+.billing small {
+  @apply text-soft lowercase;
+  font-size: 0.58em;
+  margin-right: 0.35em;
+}
+
+.billing span {
+  display: inline-block;
+  margin: 0 0.45em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
+
+  .leader__sweep,
+  .leader__count {
+    animation: none;
+  }
+
+  .leader__sweep {
+    stroke-dashoffset: 0.65;
+  }
+
+  .leader__count:nth-of-type(1) {
+    opacity: 1;
+  }
 }
